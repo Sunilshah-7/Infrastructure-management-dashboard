@@ -54,10 +54,11 @@ test("team invitation flow adds a pending member", async ({ page }) => {
 
 test("playground submits a prompt and renders a response", async ({ page }) => {
   await login(page);
-  await page.goto("/playground");
+  await page.getByRole("button", { name: "Switch to Engineer role" }).click();
+  await page.getByRole("link", { name: "Playground" }).click();
   await expect(page.getByRole("heading", { name: "AI Playground" })).toBeVisible();
   await page.getByLabel("User message").fill("Summarize Vector Vision 70B status.");
   await page.keyboard.press("Control+Enter");
 
-  await expect(page.getByText(/Hugging Face|Mock/).first()).toBeVisible();
+  await expect(page.getByText("Mock", { exact: true }).first()).toBeVisible();
 });

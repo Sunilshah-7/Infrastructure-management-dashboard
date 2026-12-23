@@ -89,7 +89,6 @@ type LoginPayload = {
 type PlaygroundCompletionPayload = {
   prompt: string;
   systemPrompt?: string;
-  model?: string;
   temperature?: number;
   maxTokens?: number;
   topP?: number;
@@ -412,10 +411,11 @@ class ApiClient {
   playground = {
     completion: (body: { prompt: string }) =>
       this.post<PlaygroundMessage>("/api/playground/completion", body),
-    huggingFaceCompletion: (body: PlaygroundCompletionPayload) =>
+    huggingFaceCompletion: (body: PlaygroundCompletionPayload, accessKey: string) =>
       this.post<{ message: PlaygroundMessage; model: string; provider: "huggingface" }>(
         "/api/playground/huggingface",
         body,
+        { headers: { Authorization: `Bearer ${accessKey}` } },
       ),
   };
 }

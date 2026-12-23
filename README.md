@@ -45,16 +45,11 @@ Install dependencies:
 npm install
 ```
 
-Create local environment variables:
-
-```bash
-cp .env.example .env
-```
-
-Optional Hugging Face integration:
+To enable optional live Hugging Face inference, create a local `.env.local` with:
 
 ```bash
 HF_TOKEN=hf_your_token
+PLAYGROUND_ACCESS_KEY=replace_with_a_random_secret_of_at_least_32_characters
 HUGGINGFACE_MODEL=HuggingFaceH4/zephyr-7b-beta
 ```
 
@@ -78,7 +73,9 @@ npm run test:e2e  # Playwright E2E tests on localhost:3100
 
 ## Mock API
 
-MSW starts automatically in development through `components/msw-provider.tsx`. The typed client in `lib/api-client.ts` calls these endpoints:
+MSW runs the demo API in the browser in development and production. Set `NEXT_PUBLIC_ENABLE_MOCK_API=false` at build time to disable browser mocks in production. The server mock API is disabled in production. For direct local API testing, start Next.js in development with `ENABLE_SERVER_MOCK_API=true`. The demo login and role selector work with sample data. Keep real data and operations behind authenticated, authorized server endpoints.
+
+The typed client in `lib/api-client.ts` calls these endpoints:
 
 | Endpoint                                   | Purpose                                    |
 | ------------------------------------------ | ------------------------------------------ |
@@ -93,7 +90,7 @@ MSW starts automatically in development through `components/msw-provider.tsx`. T
 | `POST /api/teams/invite`                   | Invite a member                            |
 | `PATCH /api/teams/:id/role`                | Update member role                         |
 | `GET /api/api-keys` / `POST /api/api-keys` | API key list and generation                |
-| `POST /api/api-keys/:id/revoke`            | Revoke an API key                          |
+| `PATCH /api/api-keys/:id/revoke`            | Revoke an API key                          |
 | `GET /api/webhooks` / `POST /api/webhooks` | Webhook list and creation                  |
 | `GET /api/webhooks/deliveries`             | Webhook delivery history                   |
 | `GET /api/billing/usage`                   | Billing usage and service breakdowns       |
@@ -101,7 +98,7 @@ MSW starts automatically in development through `components/msw-provider.tsx`. T
 | `GET /api/audit-logs`                      | Filterable audit trail                     |
 | `POST /api/playground/completion`          | Mock playground completion                 |
 
-The optional real playground route is `POST /api/playground/huggingface`. It uses `HF_TOKEN` when present and falls back to mock responses if the provider is unavailable.
+The Playground uses mock completions until you enter the configured access key in the Playground settings. Direct requests to `POST /api/playground/huggingface` use `Authorization: Bearer <PLAYGROUND_ACCESS_KEY>`. Keep `PLAYGROUND_ACCESS_KEY` distinct from `HF_TOKEN` and store both as server-side secrets. The route uses the server-configured model and allows up to 10 requests per minute per running instance, with a 64 KiB request limit and 4,096 output-token limit. For a deployment-wide quota across multiple instances, configure a shared rate limit at the deployment edge.
 
 ## Documentation
 

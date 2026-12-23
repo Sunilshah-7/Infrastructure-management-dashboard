@@ -5,7 +5,11 @@ import { createApiKey, generateApiKeys } from "@/mocks/data/api-keys";
 import { generateAuditLogs } from "@/mocks/data/audit-logs";
 import { generateBillingInvoices, generateBillingUsage } from "@/mocks/data/billing";
 import { generateDeployments } from "@/mocks/data/deployments";
-import { generateGpuMetrics, generateGpuSummary } from "@/mocks/data/gpu-metrics";
+import {
+  generateGpuMetrics,
+  generateGpuSummary,
+  parseGpuMetricsQuery,
+} from "@/mocks/data/gpu-metrics";
 import {
   getLegacyProduct,
   getLegacyProducts,
@@ -32,7 +36,6 @@ import type {
   PaginatedResponse,
   Role,
   TeamMember,
-  TimeRange,
   Webhook,
   WebhookDelivery,
   WebhookEvent,
@@ -190,10 +193,20 @@ const handlers = [
   }),
 
   http.get("/api/metrics/gpu", ({ request }) => {
-    const range = (getSearchParam(request, "range") ?? "24h") as TimeRange;
-    const intervalMinutes = getNumberParam(request, "intervalMinutes", 5);
+    const query = parseGpuMetricsQuery(new URL(request.url).searchParams);
 
-    return HttpResponse.json(ok(generateGpuMetrics({ range, intervalMinutes })));
+    return query
+      ? HttpResponse.json(ok(generateGpuMetrics(query)))
+      : HttpResponse.json(
+          {
+            data: null,
+            error: {
+              code: "invalid_metrics_query",
+              message: "Invalid GPU metrics range or interval",
+            },
+          },
+          { status: 400 },
+        );
   }),
 
   http.get("/api/metrics/gpu/summary", () => {

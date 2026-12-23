@@ -127,6 +127,7 @@ export default function PlaygroundPage() {
   const [temperature, setTemperature] = useState(0.4);
   const [maxTokens, setMaxTokens] = useState(1024);
   const [topP, setTopP] = useState(0.9);
+  const [accessKey, setAccessKey] = useState("");
   const [systemPrompt, setSystemPrompt] = useState(defaultSystemPrompt);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<PlaygroundMessage[]>([]);
@@ -147,31 +148,33 @@ export default function PlaygroundPage() {
     modelName?: string;
     prompt: string;
   }): Promise<{ message: PlaygroundMessage | null; provider: CompletionProvider }> {
-    try {
-      const response = await apiClient.playground.huggingFaceCompletion({
-        maxTokens,
-        model: undefined,
-        prompt,
-        systemPrompt: `${systemPrompt}\n\n${getModelRegistryContext(models)}\n\nAnswer questions about model status from this context. If a model is not listed, say that it is not present in the loaded registry context.`,
-        temperature,
-        topP,
-      });
+    if (accessKey.trim()) {
+      const response = await apiClient.playground.huggingFaceCompletion(
+        {
+          maxTokens,
+          prompt,
+          systemPrompt: `${systemPrompt}\n\n${getModelRegistryContext(models)}\n\nAnswer questions about model status from this context. If a model is not listed, say that it is not present in the loaded registry context.`,
+          temperature,
+          topP,
+        },
+        accessKey.trim(),
+      );
 
       return {
         message: response.data?.message ?? null,
         provider: "huggingface",
       };
-    } catch {
-      const fallbackPrompt = modelName ? `[${modelName}] ${prompt}` : prompt;
-      const fallback = await apiClient.playground
-        .completion({ prompt: fallbackPrompt })
-        .then((response) => response.data);
-
-      return {
-        message: fallback,
-        provider: "mock",
-      };
     }
+
+    const mockPrompt = modelName ? `[${modelName}] ${prompt}` : prompt;
+    const mockMessage = await apiClient.playground
+      .completion({ prompt: mockPrompt })
+      .then((response) => response.data);
+
+    return {
+      message: mockMessage,
+      provider: "mock",
+    };
   }
 
   const completionMutation = useMutation({
@@ -222,9 +225,6 @@ export default function PlaygroundPage() {
       const assistantMessage = completion.message;
 
       setLastProvider(completion.provider);
-      if (completion.provider === "mock") {
-        toast.info("Hugging Face unavailable, using mock fallback");
-      }
 
       if (assistantMessage) {
         setMessages((current) => [...current, assistantMessage]);
@@ -295,9 +295,6 @@ export default function PlaygroundPage() {
       }
 
       setLastProvider(completion.provider);
-      if (completion.provider === "mock") {
-        toast.info("Hugging Face unavailable, using mock fallback");
-      }
 
       setMessages((current) =>
         current.map((message) => (message.id === assistantId ? replacement : message)),
@@ -335,7 +332,7 @@ export default function PlaygroundPage() {
             Engineer workspace
           </Badge>
           <Badge className="w-fit rounded-md" variant="outline">
-            Powered by Hugging Face
+            {accessKey.trim() ? "Hugging Face" : "Mock completions"}
           </Badge>
         </div>
       </div>
@@ -463,6 +460,19 @@ export default function PlaygroundPage() {
               </div>
 
               <div className="space-y-2">
+                <label htmlFor="playgroundAccessKey" className="text-sm font-medium">
+                  Playground access key (optional)
+                </label>
+                <Input
+                  id="playgroundAccessKey"
+                  type="password"
+                  autoComplete="off"
+                  value={accessKey}
+                  onChange={(event) => setAccessKey(event.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
                 <label htmlFor="systemPrompt" className="text-sm font-medium">
                   System prompt
                 </label>
@@ -506,7 +516,7 @@ export default function PlaygroundPage() {
                   {lastProvider === "huggingface"
                     ? "Hugging Face"
                     : lastProvider === "mock"
-                      ? "Mock fallback"
+                      ? "Mock"
                       : "Ready"}
                 </span>
               </div>
@@ -575,7 +585,7 @@ export default function PlaygroundPage() {
                               <Badge className="mt-2" variant="outline">
                                 {messageProviders[message.id] === "huggingface"
                                   ? "Hugging Face"
-                                  : "Mock fallback"}
+                                  : "Mock"}
                               </Badge>
                             ) : null}
                             <div className="mt-2 whitespace-pre-wrap text-sm leading-6">
