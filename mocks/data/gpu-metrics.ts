@@ -21,6 +21,21 @@ function getRangeHours(range: TimeRange) {
   return 24;
 }
 
+function parseGpuMetricsQuery(params: URLSearchParams) {
+  const range = params.get("range") ?? "24h";
+  const intervalMinutes = Number(params.get("intervalMinutes") ?? 5);
+
+  if (range !== "24h" && range !== "7d" && range !== "30d") {
+    return null;
+  }
+
+  if (!Number.isSafeInteger(intervalMinutes) || intervalMinutes < 5) {
+    return null;
+  }
+
+  return { range, intervalMinutes } as const;
+}
+
 function generateGpuMetrics({
   clusterId = DEFAULT_CLUSTER_ID,
   gpuIds = GPU_IDS,
@@ -101,4 +116,4 @@ function generateGpuSummary(series = generateGpuMetrics()) {
   };
 }
 
-export { generateGpuMetrics, generateGpuSummary };
+export { generateGpuMetrics, generateGpuSummary, parseGpuMetricsQuery };

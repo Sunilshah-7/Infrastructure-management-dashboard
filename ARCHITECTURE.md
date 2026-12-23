@@ -60,11 +60,11 @@ The mock API mirrors a REST backend:
 - `mocks/handlers.ts` implements endpoint behavior.
 - `mocks/data/*` generates deterministic domain data with faker.
 
-The API uses mutable in-memory arrays for flows like inviting members, deploying models, generating API keys, revoking keys, and creating webhooks. This keeps demos interactive while staying easy to reset by refreshing the dev server.
+The API uses mutable in-memory arrays for flows like inviting members, deploying models, generating API keys, revoking keys, and creating webhooks. Browser mock state resets when the page reloads. The optional development server mock state resets when the server restarts.
 
 ## Playground Providers
 
-The playground first attempts the Next.js route handler at `app/api/playground/huggingface/route.ts` when `HF_TOKEN` is configured. That route calls the Hugging Face Inference API and returns a normalized completion payload. If the token is missing, the provider is rate limited, or the request fails, the client falls back to MSW mock completions.
+The playground uses MSW mock completions by default. Entering a playground access key sends a bearer-authenticated request to the Next.js route at `app/api/playground/huggingface/route.ts`. The route checks the key, bounds request size and generation parameters, and calls the server-configured Hugging Face model with the server-side provider token. The demo role selector grants access only to browser fixtures.
 
 ## Testing Strategy
 

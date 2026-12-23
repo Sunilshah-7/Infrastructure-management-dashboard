@@ -1,3 +1,7 @@
+import { timingSafeEqual } from "node:crypto";
+
+import { z } from "zod";
+
 import type { PlaygroundMessage } from "@/types/api";
 
 type HuggingFaceChatChoice = {
@@ -14,16 +18,53 @@ type HuggingFaceChatResponse = {
   };
 };
 
-type PlaygroundHuggingFaceRequest = {
-  prompt?: string;
-  systemPrompt?: string;
-  model?: string;
-  temperature?: number;
-  maxTokens?: number;
-  topP?: number;
-};
+const completionSchema = z.object({
+  prompt: z.string().trim().min(1).max(8_000),
+  systemPrompt: z.string().max(16_000).optional(),
+  temperature: z.number().min(0).max(1).default(0.4),
+  maxTokens: z.number().int().min(1).max(4096).default(1024),
+  topP: z.number().gt(0).max(1).default(0.9),
+});
 
-const defaultModel = process.env.HUGGINGFACE_MODEL ?? "Qwen/Qwen2.5-7B-Instruct-1M:fastest";
+const maxRequestBytes = 64 * 1024;
+const maxRequestsPerMinute = 10;
+let windowExpiresAt = 0;
+let requestsInWindow = 0;
+
+async function readCompletionBody(request: Request): Promise<unknown> {
+  const reader = request.body?.getReader();
+
+  if (!reader) {
+    return undefined;
+  }
+
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytesRead = 0;
+  let body = "";
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+
+      if (done) {
+        return JSON.parse(body + decoder.decode());
+      }
+
+      bytesRead += value.byteLength;
+
+      if (bytesRead > maxRequestBytes) {
+        return undefined;
+      }
+
+      body += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    return undefined;
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
 
 function jsonError(message: string, status: number, code: string) {
   return Response.json(
@@ -55,27 +96,50 @@ function createAssistantMessage(
 
 export async function POST(request: Request) {
   const token = process.env.HF_TOKEN;
+  const accessKey = process.env.PLAYGROUND_ACCESS_KEY;
 
-  if (!token) {
-    return jsonError("HF_TOKEN is not configured.", 503, "huggingface_not_configured");
+  if (!token || !accessKey || accessKey.length < 32 || accessKey === token) {
+    return jsonError("Live inference is unavailable.", 503, "huggingface_not_configured");
   }
 
-  const body = (await request.json()) as PlaygroundHuggingFaceRequest;
-  const prompt = body.prompt?.trim();
+  const expected = Buffer.from(`Bearer ${accessKey}`);
+  const supplied = Buffer.from(request.headers.get("Authorization") ?? "");
 
-  if (!prompt) {
-    return jsonError("Prompt is required.", 400, "missing_prompt");
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return jsonError("A valid playground access key is required.", 401, "unauthorized");
   }
 
   const startedAt = Date.now();
+
+  if (startedAt >= windowExpiresAt) {
+    windowExpiresAt = startedAt + 60_000;
+    requestsInWindow = 0;
+  }
+
+  if (requestsInWindow >= maxRequestsPerMinute) {
+    return jsonError("Playground request limit reached.", 429, "playground_rate_limited");
+  }
+
+  requestsInWindow += 1;
+
+  const result = completionSchema.safeParse(await readCompletionBody(request));
+
+  if (!result.success) {
+    return jsonError("Invalid playground request.", 400, "invalid_playground_request");
+  }
+
+  const body = result.data;
+  const model = process.env.HUGGINGFACE_MODEL ?? "Qwen/Qwen2.5-7B-Instruct-1M:fastest";
   const response = await fetch("https://router.huggingface.co/v1/chat/completions", {
+    signal: AbortSignal.timeout(30_000),
+    redirect: "error",
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: body.model || defaultModel,
+      model: model,
       messages: [
         {
           role: "system",
@@ -84,18 +148,18 @@ export async function POST(request: Request) {
         },
         {
           role: "user",
-          content: prompt,
+          content: body.prompt,
         },
       ],
-      max_tokens: body.maxTokens ?? 1024,
-      temperature: body.temperature ?? 0.4,
-      top_p: body.topP ?? 0.9,
+      max_tokens: body.maxTokens,
+      temperature: body.temperature,
+      top_p: body.topP,
     }),
-  });
+  }).catch(() => null);
 
-  if (!response.ok) {
-    const status = response.status === 429 ? 429 : 502;
-    const code = response.status === 429 ? "huggingface_rate_limited" : "huggingface_error";
+  if (!response?.ok) {
+    const status = response?.status === 429 ? 429 : 502;
+    const code = response?.status === 429 ? "huggingface_rate_limited" : "huggingface_error";
 
     return jsonError("Hugging Face completion failed.", status, code);
   }
@@ -114,7 +178,7 @@ export async function POST(request: Request) {
         payload.usage?.completion_tokens ?? payload.usage?.total_tokens,
         Date.now() - startedAt,
       ),
-      model: body.model || defaultModel,
+      model: model,
       provider: "huggingface",
     },
     meta: {

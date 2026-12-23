@@ -4,7 +4,11 @@ import { createApiKey, generateApiKeys } from "@/mocks/data/api-keys";
 import { generateAuditLogs } from "@/mocks/data/audit-logs";
 import { generateBillingInvoices, generateBillingUsage } from "@/mocks/data/billing";
 import { generateDeployments } from "@/mocks/data/deployments";
-import { generateGpuMetrics, generateGpuSummary } from "@/mocks/data/gpu-metrics";
+import {
+  generateGpuMetrics,
+  generateGpuSummary,
+  parseGpuMetricsQuery,
+} from "@/mocks/data/gpu-metrics";
 import {
   getLegacyProduct,
   getLegacyProducts,
@@ -31,7 +35,6 @@ import type {
   PaginatedResponse,
   Role,
   TeamMember,
-  TimeRange,
   Webhook,
   WebhookDelivery,
   WebhookEvent,
@@ -227,10 +230,11 @@ async function handleGet(request: Request, path: string) {
   }
 
   if (path === "metrics/gpu") {
-    const range = (getSearchParam(request, "range") ?? "24h") as TimeRange;
-    const intervalMinutes = getNumberParam(request, "intervalMinutes", 5);
+    const query = parseGpuMetricsQuery(new URL(request.url).searchParams);
 
-    return json(ok(generateGpuMetrics({ range, intervalMinutes })));
+    return query
+      ? json(ok(generateGpuMetrics(query)))
+      : jsonError("Invalid GPU metrics range or interval", 400, "invalid_metrics_query");
   }
 
   if (path === "metrics/gpu/summary") {
@@ -531,19 +535,39 @@ async function resolvePath(context: RouteContext) {
   return (params.path ?? []).join("/");
 }
 
+function isMockApiEnabled() {
+  return process.env.NODE_ENV === "development" && process.env.ENABLE_SERVER_MOCK_API === "true";
+}
+
 export async function GET(request: Request, context: RouteContext) {
+  if (!isMockApiEnabled()) {
+    return notFound();
+  }
+
   return handleGet(request, await resolvePath(context));
 }
 
 export async function POST(request: Request, context: RouteContext) {
+  if (!isMockApiEnabled()) {
+    return notFound();
+  }
+
   return handlePost(request, await resolvePath(context));
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
+  if (!isMockApiEnabled()) {
+    return notFound();
+  }
+
   return handlePatch(request, await resolvePath(context));
 }
 
 export async function OPTIONS() {
+  if (!isMockApiEnabled()) {
+    return notFound();
+  }
+
   return new Response(null, {
     status: 204,
     headers: {
@@ -553,9 +577,9 @@ export async function OPTIONS() {
 }
 
 export async function PUT() {
-  return methodNotAllowed();
+  return isMockApiEnabled() ? methodNotAllowed() : notFound();
 }
 
 export async function DELETE() {
-  return methodNotAllowed();
+  return isMockApiEnabled() ? methodNotAllowed() : notFound();
 }
